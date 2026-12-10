@@ -27,8 +27,11 @@ def mono(points):
     return pts
 
 
-def bd_rate(ref, test):
-    """Average % rate difference of test vs ref over the overlapping metric range (per image)."""
+def bd_rate(ref, test, common=None):
+    """Average % rate difference of test vs ref over the overlapping metric range (per image).
+
+    common: optional {img: (lo, hi)} metric range shared by all codecs, so that every codec's
+    BD-rate is measured over the same quality interval."""
     vals = []
     for k in ref:
         if k not in test:
@@ -36,6 +39,8 @@ def bd_rate(ref, test):
         a, b = mono(ref[k]), mono(test[k])
         lo = max(a[0][1], b[0][1])
         hi = min(a[-1][1], b[-1][1])
+        if common is not None:
+            lo, hi = max(lo, common[k][0]), min(hi, common[k][1])
         if hi <= lo:
             continue
         ms = np.linspace(lo, hi, 50)
@@ -66,12 +71,17 @@ def main(path=os.path.join(ROOT, "out", "results.json")):
     summary = {}
     for metric in ("psnr", "ssimu2"):
         print(f"\n== {metric}: average over images at fixed bpp")
-        print("codec   " + "".join(f"{b:>8}" for b in bpps) + "   BD-rate vs JPEG")
+        print("codec   " + "".join(f"{b:>8}" for b in bpps) + "   BD-rate vs JPEG (common quality range)")
         ref = curves(rd, "jpeg", metric)
+        allc = {c: curves(rd, c, metric) for c in codecs}
+        common = {}
+        for k in ref:
+            rng = [(mono(allc[c][k])[0][1], mono(allc[c][k])[-1][1]) for c in codecs]
+            common[k] = (max(r[0] for r in rng), min(r[1] for r in rng))
         for c in codecs:
-            cv = curves(rd, c, metric)
+            cv = allc[c]
             vals = at_bpp(cv, bpps)
-            bd, n = bd_rate(ref, cv)
+            bd, n = bd_rate(ref, cv, common)
             summary.setdefault(c, {})[metric] = dict(at_bpp=dict(zip(map(str, bpps), vals)), bd_vs_jpeg=bd)
             print(f"{c:7} " + "".join(f"{v:8.2f}" for v in vals) + f"   {bd:+6.1f}% (n={n})")
     if d.get("speed"):
