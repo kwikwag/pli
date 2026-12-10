@@ -67,6 +67,8 @@ Status and expiry dates are as shown on Google Patents (2026-12).
 | US9270986B2 | Qualcomm | 2034 | RDOQ that **tests whether coefficient < level·step** and then compares level vs level−1 | Encoder truncates trailing coefficients by R-D cost (zero-run/EOB decision) and uses a fixed dead-zone rounding. No level/level−1 comparison step. |
 | US7957600B2 | Arris | 2030 | RDOQ bit estimates from **K tables designed by running an initialized entropy encoder** | Rates come from the codec's own code-length tables. |
 | US12236554B2 | Google | 2040 | Assessing several quantization levels per band using **post-quantization energy** | Not used. |
+| US11363268B2 | Fraunhofer | 2038 | QP from the **logarithm of an Lp norm (p ≥ 1)** of a high-pass-filtered block | *Found after the first prototype, whose log-energy AQ read on it.* AQ now uses an L0 count of significant coefficients and a ratio-threshold table. |
+| US8817884B2 | Texas Instruments | 2032 | Activity classes from thresholded high-pass pixels with **maxAct/minAct** interpolated thresholds | Median-relative ratios on transform coefficients. No max/min interpolation. |
 | US10085024B2 | Qualcomm | Expired (fees) | Offsets by all-intra/random-access/low-delay configuration | Free. |
 | US12160601B2 / US12294702B2 | V-Nova | 2040 | LCEVC enhancement layers | Not applicable. |
 
@@ -93,7 +95,7 @@ Status and expiry dates are as shown on Google Patents (2026-12).
    per-frequency quantization matrices are old art. Avoid specific RDOQ level-comparison claims.
 4. **Decoder reconstruction:** one per-band reconstruction bias. This is a cheap gain, done
    unconditionally.
-5. **Chroma:** frequency-domain chroma-from-luma with a per-tile factor (Daala/JPEG XL art).
+5. **Chroma:** frequency-domain chroma-from-luma with a signalled factor (Daala/JPEG XL art). v1 uses one factor per image.
 6. **Post-filter:** an optional edge-aware boundary smoother with global strength only.
 
 Things to **avoid**: rANS; adaptive probabilities; spatial intra prediction; per-block QP feeding
@@ -109,10 +111,11 @@ substance.
 
 | Patent (insight it teaches) | Benefit wanted | Mechanism the claim covers | Our different mechanism |
 |---|---|---|---|
-| US9282329B2: optimal reconstruction points depend on coefficient statistics | Lower MSE at no rate cost | Decoder counts non-zeros per index, then *conditionally decodes* per-index offsets plus averaged offsets | **(a)** a single unconditional bias per frequency band; and/or **(b)** zero side information: the decoder *estimates* a Laplacian slope per band from the ratio of decoded \|q\|=1 to \|q\|=2 counts and computes the centroid in closed form. No offset data is decoded. |
+| US9282329B2: optimal reconstruction points depend on coefficient statistics | Lower MSE at no rate cost | Decoder counts non-zeros per index, then *conditionally decodes* per-index offsets plus averaged offsets | **Built (v1):** one unconditional bias per (plane class, frequency band). **Idea, not built:** zero side information, where the decoder *estimates* a Laplacian slope per band from decoded \|q\|=1 vs \|q\|=2 counts. Check it against the claim again before building, because it involves counting. |
 | US11070808B2: post-filter strength should follow how coarsely each region was quantized | Remove artifacts without blurring detail | Filter parameters modulated by the *signalled adaptive-quantization field* | The decoder infers local coarseness from what it actually decoded: per-block highest-coded frequency and non-zero density. No quantization field is used. |
 | US9270986B2: rounding a coefficient down one level often wins on R-D | Fewer bits at the same quality | Per-coefficient test "c < level·step" followed by level vs level−1 comparison | Per-block **end-of-block position search**, plus an image-level dead-zone rounding search per frequency band. No per-coefficient level comparison. |
-| US10567807B1: no single static model fits all content | Adaptivity without decoder cost | Flag enabling per-symbol probability *updates* | Encoder picks, per image and per context group, **one of K predefined static table sets** (a small index). The decoder never updates probabilities. |
+| US10567807B1: no single static model fits all content | Adaptivity without decoder cost | Flag enabling per-symbol probability *updates* | v1 has one built-in static table set and never updates probabilities. The header reserves a `tableset` byte for picking among K predefined sets later (not built). |
 | US12034462B2: shipping per-image tables is expensive | Small headers | Coding the table compactly (< M·K bits) | **No table is sent.** Tables are built-in constants, chosen by index. |
-| US11234023B2: rANS decode loops are branchy, and restructuring them speeds decoding | Fast entropy decoding | Two-phase conditional rANS loop | tANS (a different coder family): one table lookup and one bit-read per symbol, branch-free, with interleaved states for instruction-level parallelism. |
-| US12395649B2: a single chroma-from-luma model is too crude | Better chroma prediction | Multiple linear models selected by *classifying pixels* | One factor per tile, applied to DCT coefficients. Better fit comes from **smaller tiles**, not from per-pixel model classification. |
+| US11234023B2: rANS decode loops are branchy, and restructuring them speeds decoding | Fast entropy decoding | Two-phase conditional rANS loop | tANS (a different coder family): one table lookup and one bit-read per symbol. v1 uses a single state; interleaved states would add parallelism (check the Intel/Nvidia patents first). |
+| US12395649B2: a single chroma-from-luma model is too crude | Better chroma prediction | Multiple linear models selected by *classifying pixels* | One factor per chroma plane, applied to DCT coefficients (v1). If more fit is needed, use **smaller regions** (per-tile factors) rather than per-pixel classification. Not built yet. |
+| US11363268B2: visual masking grows with local high-frequency activity | Coarser quantization where errors are masked | QP from the log of an Lp-norm dispersion of high-pass samples | Count coefficients that survive base-step quantization (L0), then map the count's ratio to the image median through a fixed threshold table. |
