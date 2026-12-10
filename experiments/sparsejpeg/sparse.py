@@ -15,6 +15,25 @@ INVERSE = np.asarray(JpegImagePlugin.zigzag_index)
 ORDER = np.argsort(INVERSE)
 
 
+def bind_chooser(library):
+    choose = ct.CDLL(str(Path(library).resolve())).choose_ac
+    ints = np.ctypeslib.ndpointer(dtype=np.int16, flags="C_CONTIGUOUS")
+    lengths = np.ctypeslib.ndpointer(dtype=np.uint8, flags="C_CONTIGUOUS")
+    choose.argtypes = [ints, ct.c_size_t, ints, lengths, ct.c_double, ct.c_int, ints]
+    choose.restype = None
+    return choose
+
+
+def huffman_lengths(dct, channel):
+    huff = dct.huffmans[channel]["AC"]
+    cost = np.full(256, 16, np.uint8)
+    cursor = 0
+    for width, count in enumerate(huff.bits[1:17], 1):
+        cost[huff.values[cursor : cursor + count]] = width
+        cursor += int(count)
+    return cost
+
+
 def fit(im, seed, floor, library):
     """Use seed's tables/sampling and return the smallest and lowest-work feasible streams."""
     im = im.convert("RGB")
@@ -29,11 +48,7 @@ def fit(im, seed, floor, library):
 
     if not np.isfinite(floor) or mse(seed) > limit:
         raise ValueError("seed JPEG must meet the requested RGB PSNR floor")
-    choose = ct.CDLL(str(Path(library).resolve())).choose_ac
-    ints = np.ctypeslib.ndpointer(dtype=np.int16, flags="C_CONTIGUOUS")
-    lengths = np.ctypeslib.ndpointer(dtype=np.uint8, flags="C_CONTIGUOUS")
-    choose.argtypes = [ints, ct.c_size_t, ints, lengths, ct.c_double, ct.c_int, ints]
-    choose.restype = None
+    choose = bind_chooser(library)
     best = seed
     lean = seed
     with Image.open(io.BytesIO(seed)) as base:
@@ -62,16 +77,7 @@ def fit(im, seed, floor, library):
             len(seed),
         )
 
-        def lengths_for(channel):
-            huff = original.huffmans[channel]["AC"]
-            cost = np.full(256, 16, np.uint8)
-            cursor = 0
-            for width, count in enumerate(huff.bits[1:17], 1):
-                cost[huff.values[cursor : cursor + count]] = width
-                cursor += int(count)
-            return cost
-
-        codes = [lengths_for(0), lengths_for(1)]
+        codes = [huffman_lengths(original, c) for c in (0, 1)]
         fine = Path(folder) / "unit.jpg"
         im.save(fine, "JPEG", qtables=[[1] * 64] * 2, subsampling=sampling)
         dct = jpeglib.read_dct(str(fine))
