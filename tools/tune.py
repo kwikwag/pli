@@ -9,7 +9,7 @@ import bench as B, analyze as A
 from pli import common as C, encoder as E
 
 IMGS = [3, 8, 19]          # tuning subset
-S16 = [700, 420, 260, 160, 100]
+S16 = [int(x) for x in os.environ.get("S16", "700,420,260,160,100").split(",")]
 
 def ref():
     path = os.path.join(ROOT, "out", "tune_ref.json")

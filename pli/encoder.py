@@ -276,7 +276,16 @@ class Enc:
         return out
 
 
+def default_lw16(s16):
+    """Luma frequency-weighting slope as a function of step size (tuned on Kodak 3/8/19):
+    flat-ish at fine steps, steep at coarse steps. Sent in the header, so decoders don't care."""
+    lo, hi = np.log(50.0), np.log(250.0)
+    t = float(np.clip((np.log(s16) - lo) / (hi - lo), 0.0, 1.0))
+    return int(round(32 + t * (144 - 32)))
+
+
 def encode(rgb, s16, tables, passes=2, **kw):
+    kw.setdefault("lw16", default_lw16(s16))
     p = C.Params(s16=s16, **{k: v for k, v in kw.items() if k in ("lw16", "cmul16", "cw16", "dcw16", "tableset", "dbk")})
     ekw = {k: v for k, v in kw.items() if k in ("lam_mult", "theta", "chroma_w", "aq")}
     for i in range(passes):
