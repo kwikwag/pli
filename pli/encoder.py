@@ -29,13 +29,13 @@ def block_dct(plane, n):
 
 
 class Enc:
-    def __init__(self, params, tables, lam_mult=0.3, theta=0.27, chroma_w=1.0, aq=0.15):
+    def __init__(self, params, tables, lam_mult=0.3, theta=0.27, chroma_w=1.0, aq_thresholds=(0.3, 0.65, 1.4)):
         self.p = params
         self.tables = tables
         self.S = params.s16 / 16.0
         self.lam0 = lam_mult * self.S ** 2
         self.lam = self.lam0
-        self.aq = aq
+        self.aq_thresholds = aq_thresholds
         self.mult = 1.0
         self.theta = theta
         self.cw = [1.0, chroma_w, chroma_w]
@@ -224,14 +224,19 @@ class Enc:
                     yrec = np.where(q != 0, np.sign(q) * (np.abs(q) - bias) * st, 0.0)
                     yrec[0] = 0.0
 
-        # adaptive quantization: per-superblock level from luma AC activity
-        ac = coefs[(0, 8)].copy()
-        ac[..., 0, 0] = 0
-        e8 = np.log2(1.0 + (ac ** 2).sum(axis=(2, 3)))
-        esb = e8.reshape(H // C.SB, 4, W // C.SB, 4).mean(axis=(1, 3))
-        target = 2.0 ** (self.aq * (esb - np.median(esb)))
-        mults = np.array(C.AQ_MULT)
-        aql = np.abs(np.log(target[..., None]) - np.log(mults)).argmin(axis=-1)
+        # Adaptive quantization (encoder-only decision; the decoder just reads a 2-bit level).
+        # Activity = COUNT of luma 8x8 AC coefficients that survive quantization at the base step
+        # (an L0 count, no norm, no logarithm), compared with the image's median count through a
+        # fixed ratio-threshold table. Deliberately avoids norm/log-based activity measures
+        # (see research/patent-landscape.md, US11363268B2) and max/min-activity interpolation
+        # (US8817884B2).
+        ac = coefs[(0, 8)]
+        st8 = self.p.ac_steps(0, 8)
+        sig = (np.abs(ac) >= st8 * (1.0 - self.theta))
+        sig[..., 0, 0] = False
+        cnt = sig.sum(axis=(2, 3)).reshape(H // C.SB, 4, W // C.SB, 4).sum(axis=(1, 3)).astype(np.float64)
+        ratio = (cnt + 4.0) / (np.median(cnt) + 4.0)
+        aql = np.digitize(ratio, self.aq_thresholds)          # 0..3
         for sy in range(H // C.SB):
             for sx in range(W // C.SB):
                 lvl = int(aql[sy, sx])
@@ -287,7 +292,7 @@ def default_lw16(s16):
 def encode(rgb, s16, tables, passes=2, **kw):
     kw.setdefault("lw16", default_lw16(s16))
     p = C.Params(s16=s16, **{k: v for k, v in kw.items() if k in ("lw16", "cmul16", "cw16", "dcw16", "tableset", "dbk")})
-    ekw = {k: v for k, v in kw.items() if k in ("lam_mult", "theta", "chroma_w", "aq")}
+    ekw = {k: v for k, v in kw.items() if k in ("lam_mult", "theta", "chroma_w", "aq_thresholds")}
     for i in range(passes):
         e = Enc(p, tables, **ekw)
         data = e.encode(rgb)
